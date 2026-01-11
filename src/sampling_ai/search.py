@@ -4,7 +4,7 @@ from typing import Any
 import numpy as np
 
 from .config import SamplerConfig
-from .analyze import estimate_tempo, detect_onsets, suggest_region
+from .analyze import estimate_tempo, detect_onsets, detect_beats, suggest_region
 from .chop import make_slices, reorder_slices, concat_slices
 from .transforms import time_stretch, lowpass, highpass, fade_in_out, normalize_rms
 from .score import score_loop, final_score
@@ -27,8 +27,11 @@ def generate_candidates(
 ) -> tuple[dict[str, Any], list[Candidate]]:
     rng = np.random.default_rng(seed)
 
+    tempo_bpm, beat_samples = detect_beats(y, sr)
+
     analysis = {
-        "tempo_bpm": estimate_tempo(y, sr),
+        "tempo_bpm": tempo_bpm,
+        "beats_samples": beat_samples.tolist(),
         "onsets_samples": detect_onsets(y, sr).tolist(),
         "duration_sec": float(len(y) / sr),
     }
@@ -37,7 +40,7 @@ def generate_candidates(
 
     for _ in range(cfg.n_generate):
         loop_sec = float(rng.uniform(cfg.loop_sec_min, cfg.loop_sec_max))
-        start, end = suggest_region(y, sr, loop_sec=loop_sec, rng=rng)
+        start, end = suggest_region(y, sr, loop_sec=loop_sec, rng=rng, beat_samples=beat_samples, beats_per_bar=4)
 
         slice_ms = int(rng.choice(cfg.slice_ms_choices))
         strategy = str(rng.choice(cfg.reorder_strategies))
