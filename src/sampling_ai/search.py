@@ -5,7 +5,7 @@ import numpy as np
 
 from .config import SamplerConfig
 from .analyze import estimate_tempo, detect_onsets, detect_beats, suggest_region
-from .chop import make_slices, reorder_slices, concat_slices
+from .chop import make_slices, reorder_slices, concat_slices, apply_swing_to_slices
 from .transforms import time_stretch, lowpass, highpass, fade_in_out, normalize_rms
 from .score import score_loop, final_score
 
@@ -47,6 +47,12 @@ def generate_candidates(
 
         slices = make_slices(y, sr, start, end, slice_ms=slice_ms)
         slices2 = reorder_slices(slices, strategy=strategy, rng=rng)
+
+        # Swing (probabilistic)
+        use_swing = rng.random() < cfg.swing_apply_prob
+        swing_amt = float(rng.uniform(cfg.swing_min, cfg.swing_max)) if use_swing else 0.0
+        slices2 = apply_swing_to_slices(slices2, sr, swing=swing_amt)
+
         loop = concat_slices(slices2)
 
         # time-stretch
@@ -85,6 +91,7 @@ def generate_candidates(
             "stretch_rate": rate,
             "filter_type": ftype,
             "filter_cutoff": cutoff,
+            "swing": swing_amt,
         }
 
         cands.append(Candidate(audio=loop, sr=sr, params=params, scores=scores, final=fin))
