@@ -7,6 +7,12 @@ from typing import Sequence
 class SamplerConfig:
     sr: int = 44100
 
+    # Swing (0.0 = düz, 0.30 civarı belirgin swing)
+    swing_min: float = 0.00
+    swing_max: float = 0.28
+    swing_apply_prob: float = 0.70  # her candidate'a uygulama ihtimali
+
+
     # How many candidates to try, and how many to keep (ranked)
     n_generate: int = 60
     n_keep: int = 24
