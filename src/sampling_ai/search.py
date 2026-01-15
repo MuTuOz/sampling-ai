@@ -18,6 +18,90 @@ class Candidate:
     scores: dict[str, Any]
     final: float
 
+def _param_distance(a_params: dict, b_params: dict) -> float:
+    """
+    0.0 = çok benzer, 1.0 = çok farklı
+    Basit bir metrik: kategorik farklar + sayısal farklar.
+    """
+    # kategorikler
+    cat_keys = ["reorder", "filter_type", "slice_ms"]
+    cat_diff = 0.0
+    for k in cat_keys:
+        cat_diff += 1.0 if a_params.get(k) != b_params.get(k) else 0.0
+    cat_diff /= len(cat_keys)  # 0..1
+
+    # sayısallar
+    # stretch_rate: genelde 0.8..1.25 arası
+    ar = float(a_params.get("stretch_rate", 1.0))
+    br = float(b_params.get("stretch_rate", 1.0))
+    stretch_diff = min(abs(ar - br) / 0.45, 1.0)  # 0..1
+
+    # cutoff (varsa): farklı filter tiplerinde cutoff anlamsız olabilir, o yüzden sadece ikisi de aynı tipteyse bak
+    ac = a_params.get("filter_cutoff", None)
+    bc = b_params.get("filter_cutoff", None)
+    if ac is None or bc is None or a_params.get("filter_type") != b_params.get("filter_type"):
+        cutoff_diff = 0.0
+    else:
+        ac = float(ac); bc = float(bc)
+        # kaba normalize (0..1)
+        cutoff_diff = min(abs(ac - bc) / 6000.0, 1.0)
+
+    # swing varsa katkı
+    asw = float(a_params.get("swing", 0.0))
+    bsw = float(b_params.get("swing", 0.0))
+    swing_diff = min(abs(asw - bsw) / 0.30, 1.0)
+
+    # ağırlıklar (en çok karakteri belirleyen: reorder/slice/filter)
+    dist = (
+        0.55 * cat_diff +
+        0.20 * stretch_diff +
+        0.15 * cutoff_diff +
+        0.10 * swing_diff
+    )
+    return float(max(0.0, min(dist, 1.0)))
+
+
+def _select_diverse(cands: list["Candidate"], k: int, min_dist: float, max_tries: int) -> list["Candidate"]:
+    """
+    Greedy diverse selection:
+    - en yüksek skordan başla
+    - her yeni adayı seçilmişlerle kıyasla
+    - hepsinden uzaklığı min_dist üstündeyse kabul
+    """
+    if not cands:
+        return []
+
+    selected: list[Candidate] = []
+    tries = 0
+
+    for cand in cands:
+        if len(selected) >= k:
+            break
+        if tries >= max_tries:
+            break
+        tries += 1
+
+        ok = True
+        for s in selected:
+            d = _param_distance(cand.params, s.params)
+            if d < min_dist:
+                ok = False
+                break
+        if ok:
+            selected.append(cand)
+
+    # Eğer çok az seçildiyse, kalanları skor sırasıyla doldur (fallback)
+    if len(selected) < k:
+        selected_ids = set(id(c) for c in selected)
+        for cand in cands:
+            if len(selected) >= k:
+                break
+            if id(cand) not in selected_ids:
+                selected.append(cand)
+
+    return selected
+
+
 
 def generate_candidates(
     y: np.ndarray,
@@ -97,4 +181,10 @@ def generate_candidates(
         cands.append(Candidate(audio=loop, sr=sr, params=params, scores=scores, final=fin))
 
     cands.sort(key=lambda c: c.final, reverse=True)
-    return analysis, cands[: cfg.n_keep]
+    if cfg.diversity_enabled:
+        max_tries = int(cfg.n_keep * cfg.diversity_max_tries_factor)
+        chosen = _select_diverse(cands, cfg.n_keep, min_dist=cfg.diversity_min_distance, max_tries=max_tries)
+    else:
+        chosen = cands[: cfg.n_keep]
+    return analysis, chosen
+
