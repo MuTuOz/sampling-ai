@@ -51,3 +51,9 @@ class SamplerConfig:
     # Finishing touches
     fade_ms: int = 10
     target_rms: float = 0.10
+
+    # Diversity filtering
+    diversity_enabled: bool = True
+    diversity_min_distance: float = 0.55  # 0..1 arası gibi (yüksek = daha farklı)
+    diversity_max_tries_factor: int = 6   # n*6 candidate'a bakıp seçmeye çalış
+
